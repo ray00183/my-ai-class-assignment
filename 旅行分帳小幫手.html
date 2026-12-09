@@ -1,0 +1,82 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>旅行分帳小幫手</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: single column on phone; form left, settlement right on wide */
+:root{--bg:#eef4f3;--card:#fff;--fg:#142725;--mute:#566b68;--line:#cfdedb;--accent:#0b6e64;--on:#fff;--neg:#a63a2b}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1a19;--card:#172624;--fg:#e4f0ee;--mute:#9bb3af;--line:#2c4441;--accent:#5ec9bb;--on:#08201d;--neg:#ff9c8b;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1a19;--card:#172624;--fg:#e4f0ee;--mute:#9bb3af;--line:#2c4441;--accent:#5ec9bb;--on:#08201d;--neg:#ff9c8b;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:15px/1.6 system-ui,"Noto Sans TC","Noto Sans CJK TC",sans-serif;padding-block:20px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:960px;margin:auto;display:grid;gap:14px;grid-template-columns:repeat(2,minmax(0,1fr))}
+header,.wide{grid-column:1/-1}h1{margin:0;font-size:26px}h2{font-size:16px;margin:0 0 10px}p{margin:4px 0;color:var(--mute)}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;min-width:0}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px;min-width:0}
+button{cursor:pointer}button.p{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:end}.row>label{flex:1 1 120px;display:grid;font-size:13px;color:var(--mute)}
+.row>label.chip{flex:0 0 auto;display:inline-flex;font-size:15px;color:var(--fg);}.chip{display:inline-flex;gap:5px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:3px 12px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:7px 8px;text-align:left;white-space:nowrap}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+.neg{color:var(--neg)}.pos{color:var(--accent)}#pay li{font-size:18px;margin:6px 0}#msg{color:var(--neg);min-height:1.2em}
+@media(max-width:700px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main>
+<header><h1>旅行分帳小幫手</h1><p>記下每筆花費，自動換算新台幣，算出誰該付給誰。初次開啟顯示範例資料，匯率為範例值，請改成實際刷卡或換匯匯率。資料只存在你的瀏覽器。</p></header>
+<section><h2>1. 旅伴</h2><div class="row" id="people"></div><p id="pmsg" role="alert" style="color:var(--neg)"></p><div class="row"><label>新增旅伴<input id="name" maxlength="12"></label><button id="addP">加入</button></div></section>
+<section><h2>2. 匯率（1 外幣 = ? 新台幣）</h2><div class="row" id="rates"></div></section>
+<section class="wide"><h2>3. 新增花費</h2>
+<div class="row"><label>項目<input id="item" maxlength="30" placeholder="例如：晚餐"></label><label>金額<input id="amt" type="number" min="0" step="0.01" inputmode="decimal"></label><label>幣別<select id="cur"></select></label><label>誰先付<select id="payer"></select></label></div>
+<p>誰要分攤</p><div class="row" id="share"></div>
+<button class="p" id="add">加入花費</button> <span id="msg" role="alert"></span></section>
+<section class="wide"><h2>花費明細</h2><div class="scroll"><table id="list"></table></div></section>
+<section><h2>每人結餘（新台幣）</h2><div class="scroll"><table id="bal"></table></div><p id="total"></p></section>
+<section><h2>轉帳建議</h2><ul id="pay"></ul><button class="p" id="copy">複製結算文字</button> <button id="reset">清空重來</button><p id="note" role="status"></p></section>
+</main>
+<script>
+const $=i=>document.getElementById(i),KEY='trip-split-v1',CUR=['TWD','JPY','KRW','USD','EUR','THB'];
+const demo=()=>({people:['小安','阿哲','米米'],rates:{TWD:1,JPY:0.21,KRW:0.023,USD:32,EUR:36,THB:0.95},ex:[
+{item:'民宿兩晚',amt:24000,cur:'JPY',rate:0.21,payer:'小安',who:['小安','阿哲','米米']},
+{item:'拉麵晚餐',amt:3300,cur:'JPY',rate:0.21,payer:'阿哲',who:['小安','阿哲','米米']},
+{item:'機場接送',amt:1000,cur:'TWD',rate:1,payer:'米米',who:['小安','阿哲','米米']},
+{item:'樂園門票',amt:15800,cur:'JPY',rate:0.21,payer:'米米',who:['小安','米米']}]});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}if(!S||!Array.isArray(S.people))S=demo();
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const el=(t,txt,c)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(c)e.className=c;return e};
+const cents=x=>Math.round(x.amt*x.rate*100);
+const fmt=c=>(c/100).toLocaleString('zh-TW',{minimumFractionDigits:2,maximumFractionDigits:2});
+function settle(){
+ const b=Object.fromEntries(S.people.map(p=>[p,0]));
+ S.ex.forEach((x,i)=>{const t=cents(x),n=x.who.length,base=Math.floor(t/n),r=t-base*n;b[x.payer]+=t;
+  x.who.forEach((p,k)=>b[p]-=base+(((k-i%n+n)%n)<r?1:0));});
+ const d=[],c=[];for(const p in b){if(b[p]<0)d.push([p,-b[p]]);if(b[p]>0)c.push([p,b[p]])}
+ d.sort((a,z)=>z[1]-a[1]);c.sort((a,z)=>z[1]-a[1]);const out=[];let i=0,j=0;
+ while(i<d.length&&j<c.length){const m=Math.min(d[i][1],c[j][1]);out.push([d[i][0],c[j][0],m]);d[i][1]-=m;c[j][1]-=m;if(!d[i][1])i++;if(!c[j][1])j++}
+ return{b,out}}
+function check(p,name,on){const l=el('label',null,'chip'),i=el('input');i.type='checkbox';i.value=name;i.checked=on;l.append(i,name);p.append(l)}
+function row(t,cells,tag='td',nums=[]){const r=t.insertRow();cells.forEach((c,i)=>{const d=el(tag,null,nums.includes(i)?'n':'');c instanceof Node?d.append(c):d.textContent=c;r.append(d)});return r}
+function render(){
+ $('people').replaceChildren(...S.people.map(p=>{const b=el('button',p+' ✕','chip');b.setAttribute('aria-label','移除 '+p);b.onclick=()=>{if(S.ex.some(x=>x.payer===p||x.who.includes(p))){$('pmsg').textContent=p+' 還有相關花費，請先刪除那些花費。';return}$('pmsg').textContent='';S.people=S.people.filter(q=>q!==p);render()};return b}));
+ $('rates').replaceChildren(...CUR.slice(1).map(c=>{const l=el('label',c),i=el('input');i.type='number';i.step='any';i.min='0';i.value=S.rates[c];i.id='r'+c;i.onchange=()=>{const v=+i.value;if(v>0)S.rates[c]=v;render()};l.append(i);return l}));
+ const keep=$('cur').value||'JPY';$('cur').replaceChildren(...CUR.map(c=>el('option',c)));$('cur').value=keep;
+ const who=$('payer').value,off=[...$('share').querySelectorAll('input:not(:checked)')].map(i=>i.value);
+ $('payer').replaceChildren(...S.people.map(p=>el('option',p)));
+ if(S.people.includes(who))$('payer').value=who;
+ $('share').replaceChildren();S.people.forEach(p=>check($('share'),p,!off.includes(p)));
+ const L=$('list');L.replaceChildren();row(L,['項目','原幣金額','匯率','新台幣','付款人','分攤',''],'th',[1,2,3]);
+ S.ex.forEach((x,i)=>{const b=el('button','刪除');b.onclick=()=>{S.ex.splice(i,1);render()};row(L,[x.item,x.amt.toLocaleString()+' '+x.cur,x.rate,fmt(cents(x)),x.payer,x.who.join('、'),b],'td',[1,2,3])});
+ if(!S.ex.length)row(L,['還沒有花費，從上方新增第一筆。']).cells[0].colSpan=7;
+ const{b,out}=settle(),B=$('bal');B.replaceChildren();row(B,['旅伴','結餘','狀態'],'th',[1]);
+ S.people.forEach(p=>{const v=b[p],r=row(B,[p,fmt(v),v>0?'應收':v<0?'應付':'已打平'],'td',[1]);r.cells[1].classList.add(v<0?'neg':'pos')});
+ $('total').textContent='總花費 NT$ '+fmt(S.ex.reduce((s,x)=>s+cents(x),0));
+ $('pay').replaceChildren(...(out.length?out.map(o=>el('li',`${o[0]} 付給 ${o[1]}　NT$ ${fmt(o[2])}`)):[el('li','目前不需要轉帳')]));
+ save()}
+$('addP').onclick=()=>{const n=$('name').value.trim();if(!n||S.people.includes(n)){$('note').textContent='';$('name').setCustomValidity(n?'已經有這個名字':'請輸入名字');$('name').reportValidity();return}S.people.push(n);$('name').value='';render()};
+$('name').oninput=()=>$('name').setCustomValidity('');
+$('add').onclick=()=>{const item=$('item').value.trim(),amt=+$('amt').value,cur=$('cur').value,who=[...$('share').querySelectorAll(':checked')].map(i=>i.value);
+ const err=!item?'請輸入項目名稱':!(amt>0)?'金額必須大於 0':!S.people.length?'請先加入旅伴':!who.length?'至少勾選一位分攤者':'';
+ $('msg').textContent=err;if(err)return;S.ex.push({item,amt,cur,rate:S.rates[cur],payer:$('payer').value,who});$('item').value=$('amt').value='';render()};
+$('copy').onclick=()=>{const t=[...$('pay').children].map(l=>l.textContent).join('\n');const ok=()=>$('note').textContent='已複製，可貼到群組。';const no=()=>{getSelection().selectAllChildren($('pay'));$('note').textContent='無法自動複製，已選取文字，請手動複製。'};navigator.clipboard?navigator.clipboard.writeText(t).then(ok,no):no()};
+let armed=false;$('reset').onclick=()=>{if(!armed){armed=true;$('reset').textContent='再按一次確認清空';return}armed=false;$('reset').textContent='清空重來';S.ex=[];S.people=[];render()};
+render();
+</script>
+
+</body></html>
